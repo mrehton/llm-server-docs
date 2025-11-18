@@ -21,6 +21,7 @@ Software Stack:
   - [About](#about)
   - [Priorities](#priorities)
   - [Prerequisites](#prerequisites)
+  - [Windows 11 Environment Overview](#windows-11-environment-overview)
   - [General](#general)
     - [Schedule Startup Script](#schedule-startup-script)
     - [Configure Script Permissions](#configure-script-permissions)
@@ -149,6 +150,24 @@ To install Debian on your newly built server hardware:
 For a more detailed guide on installing Debian, refer to the [official documentation](https://www.debian.org/releases/buster/amd64/). For those who aren't yet experienced with Linux, I recommend using the graphical installer - you will be given an option between the text-based installer and graphical installer. 
 
 I also recommend installing a lightweight desktop environment like XFCE for ease of use. Other options like GNOME or KDE are also available - GNOME may be a better option for those using their server as a primary workstation as it is more feature-rich (and, as such, heavier) than XFCE.
+
+## Windows 11 Environment Overview
+
+While this guide focuses on Debian, you can reproduce a very similar stack on Windows 11. The main requirement is to rely on Windows Subsystem for Linux (WSL2) so that Docker, llama.cpp, and vLLM run in a Linux environment while still managing everything from a Windows host.
+
+- **Hardware prerequisites**: Enable virtualization (Intel VT-x/AMD-V) in BIOS and install the latest GPU drivers. For Nvidia GPUs, install both the standard Game Ready/Studio driver and the [CUDA toolkit](https://developer.nvidia.com/cuda-downloads) that matches your GPU. For AMD or Intel GPUs, install their respective drivers and ensure Vulkan support is available (vLLM currently expects CUDA; llama.cpp can use CPU, Vulkan, or Metal backends).
+- **Install WSL2**: Run `wsl --install` from an elevated PowerShell session, reboot, and choose Ubuntu 22.04 (or another supported distro). Verify that `wsl -l -v` reports version 2 for the distribution.
+- **Configure resource limits**: Create `%USERPROFILE%\\.wslconfig` to pin memory and CPU usage, mirroring the Linux server sizing (example: `memory=32GB`, `processors=10`). Restart WSL with `wsl --shutdown` to apply the limits.
+- **Set up Docker Desktop**: Install Docker Desktop for Windows, enable the WSL2 backend during installation, and share your Ubuntu distribution. Docker Desktop will provision the same container networking used in this guide (e.g., `app-net`).
+- **Create shared directories**: Inside WSL (`\\wsl$\\Ubuntu-22.04`), mirror the Linux directory structure used here (e.g., `/home/<user>/models`, `/home/<user>/llama-swap`). Grant yourself ownership with `sudo chown -R <user>:<user> <path>` to avoid permission issues when mounting volumes from Docker Desktop.
+- **Inference engines**:
+  - *llama.cpp*: Build using `cmake -DLLAMA_CUBLAS=on ..` for Nvidia GPUs or `-DLLAMA_VULKAN=on` for Intel/AMD. You can reuse the `cmake --build` commands from the Linux section, since WSL compilers behave identically.
+  - *vLLM*: Create a Python virtual environment in WSL (`python3 -m venv .venv`), activate it, and install dependencies exactly as documented here. Forward GPU access by enabling the `Use GPU for WSL` option in Nvidia's settings app (or ensuring `dxdiag` reports WDDM 3.0+ for AMD/Intel).
+- **Services**: Instead of `systemd`, rely on Windows Task Scheduler or NSSM to start background processes automatically. Alternatively, use Docker Desktop's `--restart unless-stopped` flag as shown in this README to persist containers across reboots.
+- **Open WebUI and networking**: Expose ports by publishing them from Docker or by running `wsl --shutdown` after editing `/etc/resolv.conf` and `/etc/wsl.conf` if you need static DNS. Use Windows Defender Firewall advanced rules to open the same TCP ports (11434, 5000, 9292) to your LAN.
+- **Monitoring**: Install [Nvidia GPU Metrics](https://learn.microsoft.com/windows/wsl/tutorials/gpu-compute) and use `nvidia-smi` within WSL. For CPU and memory, Windows Task Manager or `wsl.exe --status` provide host-level usage; inside WSL, `htop` mirrors the Linux experience.
+
+With these steps, you can follow every command in the Debian sections from within WSL2. The Docker Compose files, llama-swap container instructions, and troubleshooting tips all translate directly because they execute inside the Linux subsystem.
 
 ## General
 
