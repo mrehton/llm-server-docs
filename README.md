@@ -21,6 +21,14 @@ Software Stack:
   - [About](#about)
   - [Priorities](#priorities)
   - [Prerequisites](#prerequisites)
+  - [Windows 11 Setup](#windows-11-setup)
+    - [Hardware and OS Preparation](#hardware-and-os-preparation)
+    - [Install WSL 2 and a Linux Distribution](#install-wsl-2-and-a-linux-distribution)
+    - [GPU Driver Configuration](#gpu-driver-configuration)
+    - [Container Runtime Integration](#container-runtime-integration)
+    - [Enable systemd in WSL](#enable-systemd-in-wsl)
+    - [Running the Stack](#running-the-stack)
+    - [Windows-Specific Tips](#windows-specific-tips)
   - [General](#general)
     - [Schedule Startup Script](#schedule-startup-script)
     - [Configure Script Permissions](#configure-script-permissions)
@@ -146,9 +154,102 @@ To install Debian on your newly built server hardware:
 - Create a bootable USB using a tool like [Rufus](https://rufus.ie/en/) for Windows or [Balena Etcher](https://etcher.balena.io) for MacOS.
 - Boot into the USB and install Debian.
 
-For a more detailed guide on installing Debian, refer to the [official documentation](https://www.debian.org/releases/buster/amd64/). For those who aren't yet experienced with Linux, I recommend using the graphical installer - you will be given an option between the text-based installer and graphical installer. 
+For a more detailed guide on installing Debian, refer to the [official documentation](https://www.debian.org/releases/buster/amd64/). For those who aren't yet experienced with Linux, I recommend using the graphical installer - you will be given an option between the text-based installer and graphical installer.
 
 I also recommend installing a lightweight desktop environment like XFCE for ease of use. Other options like GNOME or KDE are also available - GNOME may be a better option for those using their server as a primary workstation as it is more feature-rich (and, as such, heavier) than XFCE.
+
+## Windows 11 Setup
+
+While this guide focuses on Debian, you can replicate the same stack on Windows 11 by running the Linux tooling inside Windows Subsystem for Linux (WSL) and sharing GPU resources with the virtualized environment. The steps below outline the recommended workflow and highlight the extra configuration required so that the remainder of the Debian-specific guide works unmodified.
+
+### Hardware and OS Preparation
+
+- Update Windows (`Settings > Windows Update`) and reboot before you begin.
+- Enable virtualization in your system BIOS/UEFI (Intel VT-x/AMD-V) if it is not already enabled.
+- Turn on the **Virtual Machine Platform** and **Windows Subsystem for Linux** optional features:
+  ```powershell
+  dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
+  dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
+  ```
+- Reboot to ensure the feature changes take effect.
+
+### Install WSL 2 and a Linux Distribution
+
+- Install WSL with a single command (defaults to Ubuntu 22.04 at the time of writing):
+  ```powershell
+  wsl --install
+  ```
+- If you already have WSL 1, upgrade to WSL 2 and set it as the default:
+  ```powershell
+  wsl --set-default-version 2
+  ```
+- Launch the newly installed distribution from the Start menu, create a UNIX username, and immediately update packages:
+  ```bash
+  sudo apt update && sudo apt upgrade
+  ```
+- (Optional) Install Debian inside WSL if you want a 1:1 match with the rest of this guide:
+  ```powershell
+  wsl --install -d Debian
+  ```
+
+### GPU Driver Configuration
+
+- **Nvidia GPUs**: Install the latest [Nvidia Game Ready or Studio Driver](https://www.nvidia.com/Download/index.aspx) on Windows. During installation, ensure that "CUDA on WSL" support is selected. After rebooting, run `nvidia-smi` inside WSL to verify GPU passthrough works.
+- **AMD GPUs**: Install the newest [Adrenalin driver](https://www.amd.com/en/support) that lists WSL support. Inside WSL, install the AMD ROCm packages that correspond to your hardware (`sudo apt install rocm-hip-runtime` for supported GPUs) and reboot.
+- **Intel GPUs**: Install the [Intel Arc & Iris Xe Graphics driver](https://www.intel.com/content/www/us/en/download-center/home.html). If you plan on running DirectML-based workloads, also install the optional Intel OpenCL/oneAPI runtimes inside WSL.
+- If you are CPU-only, you can skip GPU driver integration completely; the remainder of the instructions are identical once inside WSL.
+
+> [!TIP]
+> Run `wsl --status` after installing drivers to confirm that WSL 2 is active and that the distribution you plan to use is version 2. Upgrading an older distro with `wsl --set-version <distro> 2` may take several minutes; wait for it to complete before moving on.
+
+### Container Runtime Integration
+
+- Install [Docker Desktop for Windows](https://docs.docker.com/desktop/install/windows-install/) and, during setup, enable the **Use WSL 2 based engine** option.
+- Open Docker Desktop **Settings > Resources > WSL Integration** and enable integration for the distribution you installed above.
+- Share any host directories you plan to mount into containers (for example, `D:\Models`) via **Settings > Resources > File Sharing**. They will appear inside WSL under `/mnt/<drive_letter>/`.
+- For GPU workloads, enable the **Use the WSL 2 based engine** and **Enable integration with my default WSL distro** options so that Docker can expose your GPU via `--gpus all`.
+
+### Enable systemd in WSL
+
+Many of the automation steps in this guide rely on `systemd` units. Recent WSL releases ship with `systemd` disabled by default, so enable it before continuing:
+
+- Inside your WSL distribution, create or edit `/etc/wsl.conf`:
+  ```bash
+  sudo tee /etc/wsl.conf <<'EOF'
+  [boot]
+  systemd=true
+
+  [wsl2]
+  memory=8GB      # adjust to reserve RAM for Windows
+  processors=4    # optional: limit CPU cores exposed to WSL
+  EOF
+  ```
+- Exit the distribution and shut it down completely:
+  ```powershell
+  wsl --shutdown
+  ```
+- Relaunch WSL and verify that `systemd` is active:
+  ```bash
+  systemctl --version
+  systemctl status
+  ```
+
+Adjust the resource limits in the `[wsl2]` section to suit your hardware. Omitting a setting removes the limit and lets WSL use the defaults.
+
+### Running the Stack
+
+- Open your preferred terminal (Windows Terminal, PowerShell, or VS Code) and attach to WSL (`wsl.exe` or `wsl ~ -d Debian`).
+- From within WSL, follow the remainder of this Debian guide exactly (install dependencies, configure services, and run Docker Compose). Paths under `/mnt/c/...` point back to your Windows filesystem if you need to reuse existing models.
+- When running GPU-accelerated workloads, confirm `nvidia-smi`, `rocminfo`, or `clinfo` succeeds inside WSL before launching inference services.
+- You can expose WSL-hosted services to Windows or your LAN normally; Docker publishes ports through the Windows host automatically. For processes started directly in WSL, use `netsh interface portproxy` if you need to forward ports to the Windows side.
+
+### Windows-Specific Tips
+
+- Use Windows Terminal profiles to launch your WSL distribution with one click and configure font, colors, and default directory.
+- To start services automatically on boot, create a Task Scheduler entry that runs `wsl.exe -d <distro> -u <user> -- /bin/bash -lc "<command>"` at logon or system startup.
+- Access your Linux filesystem from Windows via `\\wsl$\<distro_name>` to edit files with Windows editors when needed, but keep Git operations inside WSL to avoid permission issues.
+- Regularly apply Windows updates and driver updates first; WSL inherits the kernel components from Windows and benefits from staying current.
+- If you use BitLocker or other disk encryption on Windows, unlock the drive before launching WSL to prevent latency spikes when containers mount large model directories.
 
 ## General
 
