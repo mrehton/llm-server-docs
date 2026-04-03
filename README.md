@@ -175,7 +175,7 @@ While this guide focuses on Debian, you can replicate the same stack on Windows 
 
 ### Install WSL 2 and a Linux Distribution
 
-- Install WSL with a single command (defaults to Ubuntu 22.04 at the time of writing):
+- Install WSL with a single command (this installs the default distribution selected by Microsoft):
   ```powershell
   wsl --install
   ```
@@ -196,7 +196,7 @@ While this guide focuses on Debian, you can replicate the same stack on Windows 
 
 - **Nvidia GPUs**: Install the latest [Nvidia Game Ready or Studio Driver](https://www.nvidia.com/Download/index.aspx) on Windows. During installation, ensure that "CUDA on WSL" support is selected. After rebooting, run `nvidia-smi` inside WSL to verify GPU passthrough works.
 - **AMD GPUs**: Install the newest [Adrenalin driver](https://www.amd.com/en/support) that lists WSL support. Inside WSL, install the AMD ROCm packages that correspond to your hardware (`sudo apt install rocm-hip-runtime` for supported GPUs) and reboot.
-- **Intel GPUs**: Install the [Intel Arc & Iris Xe Graphics driver](https://www.intel.com/content/www/us/en/download-center/home.html). If you plan on running DirectML-based workloads, also install the optional Intel OpenCL/oneAPI runtimes inside WSL.
+- **Intel GPUs**: Install the [Intel Arc & Iris Xe Graphics driver](https://www.intel.com/content/www/us/en/download-center/home.html). For this specific stack, verify acceleration support per component first; some backends may still fall back to CPU on Intel iGPU hardware in WSL.
 - If you are CPU-only, you can skip GPU driver integration completely; the remainder of the instructions are identical once inside WSL.
 
 > [!TIP]
@@ -211,7 +211,7 @@ While this guide focuses on Debian, you can replicate the same stack on Windows 
 
 ### Enable systemd in WSL
 
-Many of the automation steps in this guide rely on `systemd` units. Recent WSL releases ship with `systemd` disabled by default, so enable it before continuing:
+Many of the automation steps in this guide rely on `systemd` units. If `systemd` is not already enabled in your distro, configure it before continuing:
 
 - Inside your WSL distribution, create or edit `/etc/wsl.conf`:
   ```bash
@@ -241,7 +241,7 @@ Adjust the resource limits in the `[wsl2]` section to suit your hardware. Omitti
 - Open your preferred terminal (Windows Terminal, PowerShell, or VS Code) and attach to WSL (`wsl.exe` or `wsl ~ -d Debian`).
 - From within WSL, follow the remainder of this Debian guide exactly (install dependencies, configure services, and run Docker Compose). Paths under `/mnt/c/...` point back to your Windows filesystem if you need to reuse existing models.
 - When running GPU-accelerated workloads, confirm `nvidia-smi`, `rocminfo`, or `clinfo` succeeds inside WSL before launching inference services.
-- You can expose WSL-hosted services to Windows or your LAN normally; Docker publishes ports through the Windows host automatically. For processes started directly in WSL, use `netsh interface portproxy` if you need to forward ports to the Windows side.
+- You can expose WSL-hosted services to Windows directly on `localhost`; Docker publishes ports through the Windows host automatically. For LAN exposure, review Windows Firewall rules and use `netsh interface portproxy` only when explicit port forwarding is required.
 
 ### Windows-Specific Tips
 
